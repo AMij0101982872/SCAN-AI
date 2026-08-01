@@ -1,38 +1,45 @@
 # LBTP — Extraction PDF scanné → Excel
 
-Pipeline : **OpenCV → Mistral (vision, lecture pleine page) → OpenPyXL**, avec
-une petite interface web pour tester sans ligne de commande.
+Produit à deux services :
+- **Backend Python** (ce dossier) : pipeline d'extraction
+  (OpenCV → Mistral vision → OpenPyXL) exposé en API FastAPI.
+- **Frontend React** (`frontend/`) : upload, historique, graphiques.
+  Comptes/BDD/stockage gérés par **Supabase**, hébergé sur **Netlify**.
+
+Le backend ne tourne PAS sur Netlify (Netlify ne fait pas de backend Python
+persistant) : il doit être hébergé séparément (Render/Railway/Fly...), et le
+frontend l'appelle par HTTP.
+
+## Pipeline d'extraction
 
     PDF scanné
       → step1  images 300 DPI (pdf2image + poppler)
       → step2  OpenCV : deskew (redressement) + clean (débruitage)
-      → vision un seul appel Mistral (vision) par page : en-tête + tableau
+      → vision un seul appel Mistral (vision) par page : en-tête + tableaux
       → step5  assemblage + validation
-      → step6  Excel (un onglet par page, bordures, alertes surlignées)
+      → step6  Excel (un onglet par page, un tableau par section, bordures,
+                alertes surlignées)
 
-## Pourquoi une lecture pleine page (et pas cellule par cellule)
+### Pourquoi une lecture pleine page (et pas cellule par cellule)
+Une première version utilisait TATR (Table Transformer) pour détecter
+géométriquement les lignes/colonnes, puis lisait chaque cellule séparément
+par OCR. En isolant une cellule minuscule, le modèle de lecture perd le
+contexte visuel qui aide à lever l'ambiguïté sur de l'écriture manuscrite
+serrée -- et une case par appel API = beaucoup d'appels = rate limiting
+fréquent. La version actuelle envoie la page entière en un seul appel
+(`mistral-medium-latest`), avec un prompt qui renvoie un JSON structuré
+(champs d'en-tête + **liste** de tableaux, une fiche pouvant en contenir
+plusieurs sections distinctes). Plus fidèle en pratique, un seul appel par
+page.
 
-Une première version de ce pipeline utilisait TATR (Table Transformer) pour
-détecter géométriquement les lignes/colonnes, puis lisait chaque cellule
-séparément par OCR. En pratique, sur des fiches manuscrites, ça posait deux
-problèmes :
-- en isolant une cellule minuscule, le modèle de lecture perd le contexte
-  visuel (alignement, cellules voisines) qui aide à lever l'ambiguïté sur de
-  l'écriture manuscrite serrée → plus d'erreurs de lecture ;
-- une case par appel API = beaucoup d'appels → rate limiting fréquent.
+Le code TATR + OCR par cellule reste dans le repo
+(`app/step3_table_structure.py`, `app/step4_ocr_cells.py`, et les fonctions
+`Grid`/`build_grids`/`validate`/`build_excel` associées) -- réutilisable si
+besoin, mais plus appelé par défaut par `app/pipeline.py`. Ses dépendances
+(`torch`, `transformers`, `timm`) sont dans `requirements-legacy.txt`, pas
+installées par défaut.
 
-La version actuelle envoie la page entière en un seul appel à un modèle de
-vision (`mistral-medium-latest`), avec un prompt qui lui demande de renvoyer
-un JSON structuré (champs d'en-tête + tableau). Plus fidèle en pratique, et
-un seul appel par page.
-
-Le code TATR + OCR par cellule reste dans le repo (`step3_table_structure.py`,
-`step4_ocr_cells.py`, fonctions `Grid`/`build_grids`/`validate` dans
-`step5_assemble.py`, `build_excel` dans `step6_build_excel.py`) — réutilisable
-si besoin (ex. pour vérifier/repositionner la structure lue), mais **plus
-appelé par défaut** par `pipeline.py`.
-
-## Installation
+## Backend — installation locale
 
     # Poppler (nécessaire pour pdf2image)
     # Windows : winget install --id oschwartz10612.Poppler
@@ -43,55 +50,94 @@ appelé par défaut** par `pipeline.py`.
     # source .venv/bin/activate     # Linux/Mac
 
     pip install -r requirements.txt
-    export MISTRAL_API_KEY=...      # ou setx MISTRAL_API_KEY ... sur Windows
+    cp .env.example .env            # puis remplir les variables
 
-## Lancer
+Variables d'environnement (voir `.env.example`) :
+- `MISTRAL_API_KEY` -- clé API Mistral.
+- `SUPABASE_JWT_SECRET` -- secret JWT du projet Supabase (Dashboard Supabase
+  → Project Settings → API → JWT Secret). Sert à vérifier que les requêtes
+  viennent d'un utilisateur connecté sur le frontend.
+- `ALLOWED_ORIGIN` -- URL du frontend, pour le CORS (`http://localhost:5173`
+  en dev, l'URL Netlify en prod).
 
-### Interface web (recommandé pour tester)
-    uvicorn api:app --host 127.0.0.1 --port 8000
-Puis ouvrir **http://localhost:8000** dans un navigateur : choisir un PDF ou
-une image, cliquer "Extraire", le fichier Excel se télécharge automatiquement.
+Lancer :
 
-### En ligne de commande
-    curl -F "fichier=@fiche.pdf" http://localhost:8000/extraire -o sortie.xlsx
+    uvicorn api:app --reload
 
-### En direct (sans API)
-    from app.pipeline import run
-    run(pdf_bytes=open("fiche.pdf", "rb").read(), out_path="sortie.xlsx")
+L'API n'a pas d'UI (plus de page web intégrée) : `GET /health` pour vérifier
+qu'elle tourne, `POST /extraire` (avec un `Authorization: Bearer <jwt>`
+Supabase valide) pour extraire un fichier.
+
+## Backend — déploiement
+
+Un `Dockerfile` est fourni (installe Poppler proprement, portable sur
+n'importe quel hébergeur qui supporte Docker). Workflow recommandé :
+connecte le dépôt GitHub à Render/Railway/Fly, l'hébergeur détecte le
+`Dockerfile` et redéploie à chaque push -- pas besoin de build/push Docker
+à la main.
+
+Sur l'hébergeur, définir les 3 variables d'environnement ci-dessus
+(`MISTRAL_API_KEY`, `SUPABASE_JWT_SECRET`, `ALLOWED_ORIGIN` = URL Netlify).
+
+## Frontend
+
+Voir `frontend/README.md` (à créer si besoin de détails supplémentaires) --
+en résumé :
+
+    cd frontend
+    npm install
+    cp .env.example .env    # VITE_SUPABASE_URL, VITE_SUPABASE_ANON_KEY, VITE_API_URL
+    npm run dev
+
+Déploiement : connecter le dépôt à Netlify, `netlify.toml` à la racine du
+repo configure déjà `base = frontend`, `command = npm run build`,
+`publish = dist`. Définir les 3 variables `VITE_*` dans Netlify (Site
+settings → Environment variables) -- `VITE_API_URL` doit pointer vers l'URL
+publique du backend déployé.
+
+## Supabase
+
+1. Créer un projet sur supabase.com.
+2. Exécuter `supabase.sql` (Dashboard → SQL Editor) : crée la table
+   `extractions`, les policies RLS (chaque utilisateur ne voit que ses
+   propres lignes), et le bucket Storage `extractions`.
+3. Créer les comptes utilisateurs à la main (Dashboard → Authentication →
+   Users → Add user) -- une seule entreprise cliente, pas d'inscription
+   libre-service.
+4. Récupérer `Project URL` et `anon public key` (Project Settings → API)
+   pour les variables `VITE_SUPABASE_*` du frontend, et le `JWT Secret` pour
+   `SUPABASE_JWT_SECRET` du backend.
 
 ## Structure du fichier Excel produit
 Un onglet par page (`Fiche`, ou `Fiche 1`/`Fiche 2`/... si plusieurs pages) :
 - les champs libres en haut de fiche (date, opérateur, références...) en
   paires libellé/valeur ;
-- une ligne vide ;
-- le tableau de données, avec bordures, colonnes ajustées à la largeur du
-  contenu.
+- pour chaque tableau détecté sur la page (une fiche peut en avoir
+  plusieurs) : son titre s'il en a un, puis ses colonnes et ses lignes, avec
+  bordures et colonnes ajustées à la largeur du contenu.
 
 Si des valeurs sont douteuses, un onglet **Alertes** les récapitule (page,
-ligne, colonne, valeur, raison) — cellules surlignées en jaune dans l'onglet
-de la fiche correspondante.
+tableau, ligne, colonne, valeur, raison) -- cellules surlignées en jaune
+dans l'onglet de la fiche correspondante.
 
 ## Points d'attention (honnêtes)
 
 - **Le modèle n'est pas parfaitement déterministe.** Deux appels sur le même
-  PDF peuvent donner des résultats légèrement différents (une ligne ou une
-  colonne mal placée sur un essai, correcte sur le suivant). Toujours
-  vérifier le résultat, pas seulement s'y fier.
-- **Le manuscrit reste le cas le plus dur.** Même avec le contexte de la page
-  entière, quelques chiffres manuscrits peuvent être mal lus (ex. `0,13` lu à
-  la place de `0,3`). D'où l'onglet "Alertes" : relire les valeurs signalées,
-  et plus généralement les chiffres manuscrits même non signalés.
-- **Ce pipeline a besoin d'un backend Python.** Mistral vision ne tourne pas
-  dans un navigateur / Netlify statique. Prévoir Render / Railway / Fly pour
-  un déploiement.
-- **Une extraction = un appel API Mistral** = un coût et une consommation de
-  quota à chaque fiche. Le rate limiting (429) déclenche un retry automatique
-  avec backoff, mais un compte à palier très restrictif peut quand même être
-  lent.
-- **extract_page() (step_vision_extract.py) est remplaçable** : le prompt et
-  le modèle (`_MODEL`) peuvent être ajustés ou remplacés par un autre moteur
-  vision sans toucher au reste du pipeline.
+  PDF peuvent donner des résultats légèrement différents. Toujours vérifier
+  le résultat, pas seulement s'y fier.
+- **Le manuscrit reste le cas le plus dur.** Même avec le contexte de la
+  page entière, quelques chiffres manuscrits peuvent être mal lus. D'où
+  l'onglet "Alertes" : relire les valeurs signalées, et plus généralement
+  les chiffres manuscrits même non signalés.
+- **Une extraction = un appel API Mistral** = un coût à chaque fiche. Pas de
+  limite de quota par utilisateur pour l'instant -- à surveiller si l'usage
+  monte (amélioration possible plus tard, pas construite dans cette
+  version).
+- **extract_page() (`app/step_vision_extract.py`) est remplaçable** : le
+  prompt et le modèle (`_MODEL`) peuvent être ajustés ou remplacés par un
+  autre moteur vision sans toucher au reste du pipeline.
 
 ## À tester en premier
-Passe une vraie fiche scannée dans l'interface web et compare, ligne par
-ligne, avec le PDF d'origine — en particulier les chiffres manuscrits.
+Passe une vraie fiche scannée (avec plusieurs tableaux si possible) et
+compare, ligne par ligne, avec le PDF d'origine -- en particulier les
+chiffres manuscrits.
