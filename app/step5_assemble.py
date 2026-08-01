@@ -13,10 +13,18 @@ Deux jeux de fonctions, pour les deux approches du pipeline :
   normalisation virgule/point ici -- le modèle est instruit de recopier les
   valeurs telles qu'écrites sur le document, pour rester fidèle au PDF.
 """
+from __future__ import annotations
+
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 import re
 
-from .step3_table_structure import Cell
+if TYPE_CHECKING:
+    # Import uniquement pour l'annotation de type de build_grids() -- pas au
+    # runtime, pour ne pas tirer torch/transformers (dépendances de
+    # step3_table_structure) dans le chemin par défaut (step_vision_extract),
+    # qui ne les utilise pas.
+    from .step3_table_structure import Cell
 
 _NUM_RE = re.compile(r"^-?\d+([.,]\d+)?$")
 
