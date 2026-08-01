@@ -21,10 +21,13 @@ Appeler (JWT Supabase requis) :
 import os
 import tempfile
 import uuid
+from dotenv import load_dotenv
 from fastapi import FastAPI, UploadFile, File, Depends, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from starlette.background import BackgroundTask
+
+load_dotenv()  # charge .env en local si présent ; no-op en prod (Render fournit les vraies variables d'env)
 
 from app.pipeline import run
 from app.auth_jwt import require_user

@@ -3,7 +3,7 @@ Orchestration du pipeline complet.
 
   PDF scanné
     -> step1  images 300 DPI
-    -> step2  OpenCV (deskew + clean)
+    -> step2  OpenCV (deskew)
     -> vision un seul appel Mistral (vision) par page : en-tête + tableaux
     -> step5  assemblage + validation
     -> step6  Excel
@@ -15,9 +15,15 @@ en isolant chaque cellule, le modèle de lecture perd le contexte visuel
 (alignement, cellules voisines) qui aide à lever l'ambiguïté sur de
 l'écriture manuscrite serrée. En pratique, un seul passage pleine page lit
 plus fidèlement ce type de fiche, et ne fait qu'un appel API par page.
+
+Note : clean() (débruitage OpenCV, toujours dans step2_preprocess.py) n'est
+plus appelé ici -- cv2.fastNlMeansDenoisingColored() est gourmand en mémoire
+(a fait planter le service en prod avec un OOM sur un hébergeur à 512 Mo de
+RAM) et son apport n'est pas net avec la lecture vision pleine page, qui
+gère bien un bruit léger toute seule. deskew() (redressement) suffit.
 """
 from .step1_pdf_to_images import pdf_to_images, load_image
-from .step2_preprocess import deskew, clean
+from .step2_preprocess import deskew
 from .step_vision_extract import extract_page
 from .step5_assemble import build_document, validate_document
 from .step6_build_excel import build_excel_documents
@@ -32,7 +38,7 @@ def run(pdf_bytes=None, image_path=None, out_path="sortie.xlsx", dpi=300):
 
     docs = []
     for img in images:
-        img = clean(deskew(img))            # 2. OpenCV
+        img = deskew(img)                    # 2. OpenCV
         raw = extract_page(img)              # 3. lecture vision pleine page
         doc = build_document(raw)            # 4a. assemblage
         alerts = validate_document(doc)      # 4b. validation
