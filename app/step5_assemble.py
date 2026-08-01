@@ -135,13 +135,20 @@ def build_document(raw: dict) -> Document:
     for t in raw.get("tableaux", []):
         titre = (t.get("titre") or "").strip()
         colonnes = [str(c).strip() for c in t.get("colonnes", [])]
-        n = len(colonnes)
-        lignes = []
-        for row in t.get("lignes", []):
-            row = [str(v).strip() if v is not None else "" for v in row]
-            if n:
-                row = (row + [""] * n)[:n]
-            lignes.append(row)
+        lignes_brutes = [[str(v).strip() if v is not None else "" for v in row]
+                        for row in t.get("lignes", [])]
+
+        # Le modèle se trompe parfois sur le nombre de colonnes déclaré
+        # (typiquement : en-tête à plusieurs niveaux mal aplati -> il ne
+        # renvoie que les titres groupés du haut). Ne JAMAIS tronquer des
+        # valeurs réelles pour coller à une largeur de "colonnes" trop
+        # étroite -- des mesures perdues silencieusement sont bien pires que
+        # des noms de colonnes génériques à corriger à la main.
+        largeur = max([len(colonnes)] + [len(r) for r in lignes_brutes], default=0)
+        if len(colonnes) < largeur:
+            colonnes = colonnes + [f"Colonne {i + 1}" for i in range(len(colonnes), largeur)]
+        lignes = [(r + [""] * largeur)[:largeur] for r in lignes_brutes]
+
         tables.append(Table(titre=titre, colonnes=colonnes, lignes=lignes))
 
     return Document(entete=entete, tables=tables)
@@ -152,6 +159,13 @@ def validate_document(doc: Document) -> list[dict]:
     {tableau, titre, ligne, colonne, valeur, raison}."""
     alerts = []
     for ti, table in enumerate(doc.tables):
+        if any(c.startswith("Colonne ") for c in table.colonnes):
+            alerts.append({
+                "tableau": ti, "titre": table.titre, "ligne": 0, "colonne": "",
+                "valeur": ", ".join(table.colonnes),
+                "raison": "en-têtes de colonnes probablement mal reconnus (tableau à vérifier en entier)",
+            })
+
         for r, row in enumerate(table.lignes):
             for c, val in enumerate(row):
                 if val == "?":
