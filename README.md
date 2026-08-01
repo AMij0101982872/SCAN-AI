@@ -54,9 +54,11 @@ installées par défaut.
 
 Variables d'environnement (voir `.env.example`) :
 - `MISTRAL_API_KEY` -- clé API Mistral.
-- `SUPABASE_JWT_SECRET` -- secret JWT du projet Supabase (Dashboard Supabase
-  → Project Settings → API → JWT Secret). Sert à vérifier que les requêtes
-  viennent d'un utilisateur connecté sur le frontend.
+- `SUPABASE_URL` -- URL du projet Supabase (Dashboard Supabase → Project
+  Settings → API → Project URL), utilisée pour récupérer les clés publiques
+  (JWKS) qui vérifient que les requêtes viennent d'un utilisateur connecté
+  sur le frontend. Supabase signe ses JWT en ES256 (asymétrique) -- pas de
+  secret partagé à copier ici.
 - `ALLOWED_ORIGIN` -- URL du frontend, pour le CORS (`http://localhost:5173`
   en dev, l'URL Netlify en prod).
 
@@ -77,7 +79,7 @@ connecte le dépôt GitHub à Render/Railway/Fly, l'hébergeur détecte le
 à la main.
 
 Sur l'hébergeur, définir les 3 variables d'environnement ci-dessus
-(`MISTRAL_API_KEY`, `SUPABASE_JWT_SECRET`, `ALLOWED_ORIGIN` = URL Netlify).
+(`MISTRAL_API_KEY`, `SUPABASE_URL`, `ALLOWED_ORIGIN` = URL Netlify).
 
 ## Frontend
 
@@ -104,9 +106,9 @@ publique du backend déployé.
 3. Créer les comptes utilisateurs à la main (Dashboard → Authentication →
    Users → Add user) -- une seule entreprise cliente, pas d'inscription
    libre-service.
-4. Récupérer `Project URL` et `anon public key` (Project Settings → API)
-   pour les variables `VITE_SUPABASE_*` du frontend, et le `JWT Secret` pour
-   `SUPABASE_JWT_SECRET` du backend.
+4. Récupérer `Project URL` et `anon public key` (Project Settings → API) :
+   `Project URL` sert à la fois pour `VITE_SUPABASE_URL` (frontend) et
+   `SUPABASE_URL` (backend) ; `anon public key` pour `VITE_SUPABASE_ANON_KEY`.
 
 ## Structure du fichier Excel produit
 Un onglet par page (`Fiche`, ou `Fiche 1`/`Fiche 2`/... si plusieurs pages) :

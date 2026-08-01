@@ -22,8 +22,10 @@ export async function extraire(fichier: File): Promise<{ blob: Blob; alertes: nu
   });
 
   if (!resp.ok) {
-    const body = await resp.json().catch(() => ({ erreur: resp.statusText }));
-    throw new ExtractionError(body.erreur || "erreur inconnue");
+    // "erreur" : nos réponses custom (échec pipeline). "detail" : format
+    // standard de FastAPI (HTTPException, ex. 401/413).
+    const body = await resp.json().catch(() => ({}));
+    throw new ExtractionError(body.erreur || body.detail || resp.statusText || "erreur inconnue");
   }
 
   const alertes = Number(resp.headers.get("X-Alertes") || "0");

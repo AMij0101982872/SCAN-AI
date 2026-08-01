@@ -9,7 +9,7 @@ gérée par Supabase Auth côté frontend ; ce service vérifie juste le JWT ém
 Lancer :
     pip install -r requirements.txt
     export MISTRAL_API_KEY=...
-    export SUPABASE_JWT_SECRET=...
+    export SUPABASE_URL=https://xxxxx.supabase.co
     export ALLOWED_ORIGIN=http://localhost:5173   # URL du frontend en dev
     uvicorn api:app --reload
 

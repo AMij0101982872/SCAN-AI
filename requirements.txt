@@ -9,6 +9,6 @@ mistralai
 fastapi
 uvicorn
 python-multipart
-PyJWT
+PyJWT[crypto]
 # Excel
 openpyxl
