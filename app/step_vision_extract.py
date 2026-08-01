@@ -65,7 +65,11 @@ def extract_page(img_bgr: np.ndarray, client=None, max_retries: int = 8) -> dict
         from mistralai.client import Mistral
         client = Mistral(api_key=os.environ["MISTRAL_API_KEY"])
 
-    ok, buf = cv2.imencode(".png", img_bgr)
+    # JPEG plutôt que PNG : un scan (texture/bruit) compresse très mal en PNG
+    # (sans perte) -- certains PDF produisaient une image encodée dépassant
+    # la limite de 20 Mo de l'API Mistral. JPEG qualité 90 réduit fortement
+    # la taille sans perte visible pour la lecture de texte.
+    ok, buf = cv2.imencode(".jpg", img_bgr, [cv2.IMWRITE_JPEG_QUALITY, 90])
     if not ok:
         raise ValueError("encodage image echoue")
     b64 = base64.b64encode(buf.tobytes()).decode()
@@ -81,7 +85,7 @@ def extract_page(img_bgr: np.ndarray, client=None, max_retries: int = 8) -> dict
                     "content": [
                         {"type": "text", "text": _PROMPT},
                         {"type": "image_url",
-                         "image_url": f"data:image/png;base64,{b64}"},
+                         "image_url": f"data:image/jpeg;base64,{b64}"},
                     ],
                 }],
                 temperature=0,
