@@ -1,0 +1,14 @@
+# Pipeline (backend Python)
+opencv-python-headless
+pdf2image
+numpy
+Pillow
+# OCR / vision
+mistralai
+# API
+fastapi
+uvicorn
+python-multipart
+PyJWT
+# Excel
+openpyxl

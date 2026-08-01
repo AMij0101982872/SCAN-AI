@@ -1,0 +1,8 @@
+# Dépendances du chemin optionnel TATR + OCR par cellule
+# (step3_table_structure.py / step4_ocr_cells.py), plus utilisé par défaut
+# par app/pipeline.py -- seulement si tu veux réactiver cette approche.
+#
+#   pip install -r requirements.txt -r requirements-legacy.txt
+torch
+transformers
+timm
